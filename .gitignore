@@ -1,0 +1,19 @@
+# Local planning and design docs — deliberately not published
+docs/superpowers/
+
+# Dependencies
+node_modules/
+
+# Astro build output
+dist/
+.astro/
+
+# Environment
+.env
+.env.production
+.env*.local
+
+# Editor / OS
+.DS_Store
+*.log
+.vscode/settings.json
