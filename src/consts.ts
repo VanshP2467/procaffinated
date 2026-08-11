@@ -25,6 +25,12 @@ export const PROJECTS: Metadata = {
   DESCRIPTION: "Things I've built. The code lives on GitHub.",
 };
 
+export const ABOUT: Metadata = {
+  TITLE: "About",
+  DESCRIPTION:
+    "Who I am, what I study, and why this site is called procaffinated.",
+};
+
 export const SOCIALS: Socials = [
   {
     NAME: "GitHub",
