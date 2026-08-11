@@ -4,6 +4,8 @@ docs/superpowers/
 
 # build output
 dist/
+# generated search index
+public/pagefind/
 # generated types
 .astro/
 

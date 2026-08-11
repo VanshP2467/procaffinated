@@ -1,11 +1,25 @@
-# Introducing [Astro Micro 🔬](https://astro-micro.vercel.app/)
+# procaffinated
 
-Astro Micro is an accessible theme for Astro. It's a fork of [Mark Horn's](https://github.com/markhorn-dev) popular theme [Astro Nano](https://astro-nano-demo.vercel.app/). Like Nano, Micro comes with zero frameworks installed.
+Coffee, code, and whatever else I'm putting off — a personal blog by Vansh Panchalwar.
 
-Micro adds features like [Pagefind](https://pagefind.app) for search, [Giscus](https://giscus.app) for comments, and more. For a full list of changes, see this [blog post](https://astro-micro.vercel.app/blog/00-micro-changelog).
+## Stack
 
-Micro still comes with everything great about Nano — full type safety, a sitemap, an RSS feed, and Markdown + MDX support. Styled with TailwindCSS and preconfigured with system, light, and dark themes.
+- [Astro 5](https://astro.build) with TypeScript
+- [Tailwind CSS v4](https://tailwindcss.com)
+- [MDX](https://mdxjs.com) for post content
+- [Pagefind](https://pagefind.app) for static search
+- [Giscus](https://giscus.app) for comments
+- Deployed on [Vercel](https://vercel.com)
 
----
+## Running locally
 
-![astro-micro](https://github.com/user-attachments/assets/fc9b55b9-53e5-4933-9d23-936e1c61e6c2)
+```bash
+npm install
+npm run dev      # dev server at http://localhost:4321
+npm run build    # type-check with astro check, then build to dist/
+```
+
+## Credit
+
+Built on the [Astro Micro](https://github.com/trevortylerlee/astro-micro) theme by
+Trevor Tyler Lee, used under the MIT License. See `LICENSE`.
