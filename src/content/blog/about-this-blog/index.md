@@ -1,6 +1,6 @@
 ---
 title: "About this blog"
-description: "The first post."
+description: "Thoughts and rants from a computer science student and barista."
 date: 2026-08-09
 tags: ["meta", "coffee"]
 ---
