@@ -1,4 +1,4 @@
-import type { Metadata, Site, Socials } from "@types";
+import type { Giscus, Metadata, Site, Socials } from "@types";
 
 export const SITE: Site = {
   TITLE: "procaffinated",
@@ -41,3 +41,13 @@ export const SOCIALS: Socials = [
     HREF: "https://www.linkedin.com/in/vansh-panchalwar/",
   },
 ];
+
+// Comments stay disabled until REPO, REPO_ID and CATEGORY_ID are filled in with
+// the values generated at https://giscus.app. Getting them requires the repo to
+// be public, Discussions enabled in its settings, and the Giscus app installed.
+export const GISCUS: Giscus = {
+  REPO: "",
+  REPO_ID: "",
+  CATEGORY: "Announcements",
+  CATEGORY_ID: "",
+};

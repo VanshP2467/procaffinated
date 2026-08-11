@@ -35,6 +35,20 @@ RSS item until that line comes out.
 Images go in the post's own folder next to `index.md` and are referenced relatively,
 which lets Astro optimise them. They don't belong in `public/`.
 
+## Enabling comments
+
+Comments are wired up but switched off: `GISCUS` in `src/consts.ts` ships with empty
+identifiers, and the component renders nothing at all while they're empty. To turn
+them on:
+
+1. Make the GitHub repo public.
+2. Enable Discussions under Settings → General → Features.
+3. Install the [Giscus app](https://github.com/apps/giscus) on the repo.
+4. On [giscus.app](https://giscus.app), pick the repo and the Announcements category,
+   set Discussion mapping to **pathname**, and copy the generated `data-repo-id` and
+   `data-category-id`.
+5. Put those, plus the repo slug, into `GISCUS` in `src/consts.ts`.
+
 ## Credit
 
 Built on the [Astro Micro](https://github.com/trevortylerlee/astro-micro) theme by
