@@ -46,8 +46,8 @@ export const SOCIALS: Socials = [
 // the values generated at https://giscus.app. Getting them requires the repo to
 // be public, Discussions enabled in its settings, and the Giscus app installed.
 export const GISCUS: Giscus = {
-  REPO: "",
-  REPO_ID: "",
+  REPO: "VanshP2467/procaffinated",
+  REPO_ID: "R_kgDOT1hm9w",
   CATEGORY: "Announcements",
-  CATEGORY_ID: "",
+  CATEGORY_ID: "DIC_kwDOT1hm984DDKUK",
 };
