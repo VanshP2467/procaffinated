@@ -9,6 +9,8 @@
     'Apple Color Emoji', 'Segoe UI Emoji', 'Segoe UI Symbol', 'Noto Color Emoji';
   --font-mono: Geist Mono, ui-monospace, SFMono-Regular, Menlo, Monaco,
     Consolas, 'Liberation Mono', 'Courier New', monospace;
+  --color-accent: #6f4e37;
+  --color-accent-dark: #d2a679;
 }
 
 /*
@@ -83,6 +85,86 @@
     @apply text-black dark:text-white;
     @apply decoration-black/50 dark:decoration-white/50;
   }
+}
+
+/*
+  Accent — deliberately unlayered. Two fragile dependencies; read before editing.
+
+  1. BEING UNLAYERED IS LOAD-BEARING. Link.astro and the theme's card anchors
+     set their hover colour with Tailwind utilities (`hover:text-black`,
+     `dark:hover:text-white`), which live in the `utilities` cascade layer.
+     Unlayered declarations outrank every layered one regardless of
+     specificity, so these rules win without `!important` and without editing
+     Link.astro. Wrapping this block in ANY `@layer` drops it below
+     `utilities` and the accent silently vanishes — no error, no warning, just
+     black hover links. (`@media` is safe: a media query creates no layer.)
+
+  2. `a.inline-block` IS A UTILITY CLASS, NOT A DEDICATED HOOK. It comes from
+     Link.astro's internal class string. If `inline-block` is ever dropped
+     from that string, every inline-link accent silently stops applying —
+     again with no error. Grep this file before editing Link.astro's classes.
+
+  Scope is intentional: the accent marks inline text links only. `article a`
+  covers prose links in Markdown. The theme's card-style anchors (ArrowCard,
+  BackToPrevious, PostNavigation) already signal hover with a background wash,
+  so `:not(.not-prose):not(.no-underline)` keeps them out of it.
+
+  `:hover` is gated behind `@media (hover: hover)` for parity with the theme's
+  hover utilities, which Tailwind compiles inside that same query. Without the
+  gate, touch devices with sticky-hover emulation keep the brown state after a
+  tap, exactly where the theme opted out. `:focus-visible` MUST stay outside
+  the query — it is what makes the accent keyboard-accessible.
+*/
+@media (hover: hover) {
+  a.inline-block:hover,
+  article a:not(.not-prose):not(.no-underline):hover {
+    color: var(--color-accent);
+    text-decoration-color: color-mix(
+      in oklab,
+      var(--color-accent) 50%,
+      transparent
+    );
+  }
+
+  html.dark a.inline-block:hover,
+  html.dark article a:not(.not-prose):not(.no-underline):hover {
+    color: var(--color-accent-dark);
+    text-decoration-color: color-mix(
+      in oklab,
+      var(--color-accent-dark) 50%,
+      transparent
+    );
+  }
+}
+
+a.inline-block:focus-visible,
+article a:not(.not-prose):not(.no-underline):focus-visible {
+  color: var(--color-accent);
+  text-decoration-color: color-mix(
+    in oklab,
+    var(--color-accent) 50%,
+    transparent
+  );
+}
+
+html.dark a.inline-block:focus-visible,
+html.dark article a:not(.not-prose):not(.no-underline):focus-visible {
+  color: var(--color-accent-dark);
+  text-decoration-color: color-mix(
+    in oklab,
+    var(--color-accent-dark) 50%,
+    transparent
+  );
+}
+
+::selection {
+  background-color: var(--color-accent);
+  color: white;
+}
+
+html.dark ::selection {
+  background-color: var(--color-accent-dark);
+  color: #171717;
 }
 
 .animate {
