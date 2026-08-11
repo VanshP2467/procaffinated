@@ -1,6 +1,12 @@
 MIT License
 
+This project is a derivative work. The first notice below covers the upstream
+Astro Micro theme, from which this work derives; the second covers the original
+contributions in this repository, including the site's prose and configuration.
+
 Copyright (c) 2024 Trevor Lee
+
+Copyright (c) 2026 Vansh Panchalwar
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal

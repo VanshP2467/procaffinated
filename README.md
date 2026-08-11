@@ -8,8 +8,9 @@ Coffee, code, and whatever else I'm putting off — a personal blog by Vansh Pan
 - [Tailwind CSS v4](https://tailwindcss.com)
 - [MDX](https://mdxjs.com) for post content
 - [Pagefind](https://pagefind.app) for static search
-- [Giscus](https://giscus.app) for comments
-- Deployed on [Vercel](https://vercel.com)
+- [Giscus](https://giscus.app) for comments — wired up but currently disabled, see
+  [Enabling comments](#enabling-comments)
+- Deploys to [Vercel](https://vercel.com)
 
 ## Running locally
 
@@ -18,6 +19,15 @@ npm install
 npm run dev      # dev server at http://localhost:4321
 npm run build    # type-check with astro check, then build to dist/
 ```
+
+## Site URL
+
+The `site` value in `astro.config.mjs` must match the real deployed origin. It feeds
+canonical URLs, the sitemap, RSS links and guids, and the OpenGraph image URL. It is
+currently set to `https://procaffinated.vercel.app`, which assumes the Vercel project
+is named `procaffinated`. If the project name differs, or a custom domain is used,
+update that line and redeploy — otherwise link previews and RSS will point at a dead
+domain.
 
 ## Writing posts
 
