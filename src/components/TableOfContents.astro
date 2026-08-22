@@ -17,10 +17,15 @@ function buildToc(headings: Heading[]) {
   headings.forEach((h) => {
     const heading = { ...h, subheadings: [] };
     parentHeadings.set(heading.depth, heading);
-    if (heading.depth === 2) {
+    // Any heading without an available parent is promoted to top level. This
+    // guards two cases that previously crashed the build outright: a body that
+    // opens with an `#` h1, and a body that jumps straight to `###` before any
+    // `##`. Both looked up a parent that was never registered.
+    const parent = parentHeadings.get(heading.depth - 1);
+    if (heading.depth <= 2 || !parent) {
       toc.push(heading);
     } else {
-      parentHeadings.get(heading.depth - 1).subheadings.push(heading);
+      parent.subheadings.push(heading);
     }
   });
   return toc;
