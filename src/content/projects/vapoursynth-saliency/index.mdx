@@ -1,6 +1,187 @@
 ---
 title: "vapoursynth-saliency"
-description: "A VapourSynth plugin that generates visual saliency maps, currently one classical Frequency-Tuned filter. Early development."
+description: "A VapourSynth plugin implementing classical visual saliency detection. v0.1.0, one Frequency-Tuned filter."
 date: 2026-08-07
 repoURL: "https://github.com/VanshP2467/vapoursynth-saliency"
 ---
+
+import ImageTabs from "@components/ImageTabs.astro";
+
+import frame00635 from "./00635.png";
+import frame11435 from "./11435.png";
+import frame15552 from "./15552.png";
+import frame25024 from "./25024.png";
+import frame31003 from "./31003.png";
+import mask00635 from "./mask_00635.png";
+import mask11435 from "./mask_11435.png";
+import mask15552 from "./mask_15552.png";
+import mask25024 from "./mask_25024.png";
+import mask31003 from "./mask_31003.png";
+
+export const examples = [
+  { label: "00635", source: frame00635, mask: mask00635 },
+  { label: "11435", source: frame11435, mask: mask11435 },
+  { label: "15552", source: frame15552, mask: mask15552 },
+  { label: "25024", source: frame25024, mask: mask25024 },
+  { label: "31003", source: frame31003, mask: mask31003 },
+];
+
+{/*
+SKELETON drafted from the PUBLIC repo. Facts should be accurate; voice is yours.
+
+Conventions:
+
+- This file is .mdx, so comments MUST be this JSX form, not HTML comments.
+- Headings start at ## — the page renders the title as the only h1, and they
+  drive the Table of Contents box.
+- Images live next to this file and are imported at the top, then passed to
+  components. Astro optimises imported images; public/ ones it does not.
+- No KaTeX, so no $$...$$. Formulas go in code blocks.
+- Delete anything you do not want. Short and honest beats padded.
+  */}
+
+## Introduction
+
+A few weeks ago I was browsing research papers tagged "computer vision" and came
+across something called [saliency maps](https://en.wikipedia.org/wiki/Saliency_map). A saliency map highlights regions which stand out the most to viewers. I found them very interesting since they could be useful for generating masks for various filters. I believe Apple uses [something similar](https://machinelearning.apple.com/research/salient-object-segmentation) for their object segmentation pipeline on iOS devices.
+
+Although Apple, and many others, are focusing on training deep learning models to map salient regions, I decided to use the traditional non-ML methods as it was my first time writing a VapourSynth C++ plugin and I wanted to write something simpler with a smaller scope.
+
+I came across this research paper by [Achanta et al., CVPR 2009](https://www.cs.utoronto.ca/~strider/publications/SaliencyCVPR09.pdf) which described a frequency tuned salient region detection. The formula they used required a perceptually uniform colorspace and CIELAB was selected.
+
+{/* TODO: finish the hook, two or three sentences. What a saliency map is in
+plain terms — where the eye lands first in a frame — and why that's interesting
+for video processing, where filters normally treat every pixel as equally
+important and a viewer does not. */}
+
+## How to use it
+
+```python
+import vapoursynth as vs
+core = vs.core
+
+clip = core.bs.VideoSource("input.mkv")
+saliency_map = core.saliency.FT(clip)
+```
+
+Currently the plugin takes **no parameters** and any constant-format RGB, YUV or Gray clip at 8–16
+bit integer or 32-bit float are accepted. Output is Gray at the source's bit depth, full range. All input clips get converted to CIELAB internally and get processed in floating point.
+
+<ImageTabs id="ft-examples" items={examples} />
+
+## Why it refuses to guess your colorimetry
+
+The clip must be tagged with the colorimetry it actually uses: `_Transfer` and
+`_Primaries`, plus `_Matrix` for YUV. If any are missing, the filter **errors**
+instead of assuming a default.
+
+That's deliberate. Treating a BT.2020 clip as BT.709 would silently compute
+saliency on the wrong colours — you'd get a plausible-looking mask that is
+quietly incorrect.
+
+{/* TODO: this is the first of the page's good arguments. Worth a couple of
+sentences on choosing a loud failure over a convenient default, and why a
+plausible wrong answer is worse than an error message. Source filters normally
+set these from container metadata, so the error is rare in practice — it fires
+mostly on synthetic clips. */}
+
+Primaries are normalised to BT.709 during conversion, so a BT.2020 clip and a
+BT.709 clip with identical code values produce different — and correct —
+saliency.
+
+## Reading the map
+
+Saliency is normalised by `258.68`, the largest CIELAB distance the sRGB gamut
+allows: between pure blue and pure green.
+
+The divisor is **fixed, not per-frame**. That matters more than it sounds — a
+given colour maps to the same value in every frame, so the mask doesn't pulse
+under motion.
+
+The practical catch: real content only reaches about 7–18% of the range, which
+is worth knowing before you pick a threshold.
+
+```python
+core.std.BinarizeMask(saliency_map, threshold=40)
+```
+
+The paper's adaptive threshold (Eq. 9, twice the frame's mean saliency) is one
+line, but carries two caveats. The paper applies it to the mean saliency of each
+_mean-shift segment_, not to individual pixels, so per-pixel use is a
+simplification. And it assumes the benchmark's layout of one object on a plain
+background: on full-frame content the distribution is compressed and `2 × mean`
+can land above the frame's own peak, selecting nothing.
+
+{/* TODO: optional image — fixed threshold vs adaptive on the same frame, if
+you have one where the difference is visible at blog width. */}
+
+## Making it fast
+
+Roughly **5 ms per 1080p frame** on one core, with decode and colourspace
+conversion subtracted out. VapourSynth then runs frames in parallel on top.
+
+The hot loops are written for the compiler to auto-vectorise rather than using
+intrinsics: planar float, no branches or calls in any inner loop, and the border
+columns split off so the 5-tap kernel stays contiguous. `convertToLab`,
+`blur5x5` and `emitSaliency` carry `target_clones`, so a single portable binary
+holds baseline, AVX2 and AVX-512 versions and picks one at load time.
+
+Two build flags turned out to matter:
+
+- `-fno-trapping-math` — without it, a branch in `labF` forces every division in
+  the cube root back to scalar and the whole conversion runs **6× slower**
+- `-fno-math-errno`
+
+Neither permits reassociation or reduced precision.
+
+The cube root is seeded from the float exponent and refined with three Newton
+steps instead of calling `cbrtf`: about **10× faster**, with a worst-case error
+of `1.0e-4` Lab units against a 16-bit quantum of `3.9e-3` — two orders of
+magnitude inside what the format can represent.
+
+{/* TODO: the -fno-trapping-math find is the best engineering story here. A
+one-line flag worth 6x, discovered by looking at why a division wasn't
+vectorising. Worth saying how you found it — profiler, disassembly, or reading
+the codegen. That's the detail an interviewer follows up on. */}
+
+## Checking it's actually right
+
+Verified against an independent NumPy implementation of the whole filter: in a
+1080p frame, **6 samples differ by 1/255 and none by more**.
+
+{/* TODO: worth a sentence on why you wrote a second implementation rather
+than eyeballing the output. A fast approximation of a paper formula is exactly
+the kind of code that looks fine and is subtly wrong, and a picture cannot tell
+you it drifted by one code value. */}
+
+## Building it
+
+Meson plus [`meson-python`](https://mesonbuild.com/meson-python/), needing a
+C++20 compiler:
+
+```bash
+git clone https://github.com/VanshP2467/vapoursynth-saliency.git
+cd vapoursynth-saliency
+pip install .
+```
+
+That compiles the plugin into the active environment's `vapoursynth/plugins`,
+where VapourSynth autoloads it.
+
+{/* TODO: optional. The `builddir` not `build` trap is a nice small detail —
+`python -m build` uses build/ as scratch and will delete a Meson build
+directory of that name. Include it if you want the page to be useful to someone
+actually compiling it; cut it if you want the page to stay a story. */}
+
+{/*
+TODO — DECISION, not a gap. The repo README carries an "AI assistance" section
+disclosing that parts of the packaging, helper functions and numerically derived
+constants were AI-assisted and subsequently verified.
+
+Mirroring that here is your call. Arguments for: it is already public in the
+repo this page links to, so consistency costs nothing and omitting it on the
+prettier page looks selective. Arguments against: a project page is not a
+provenance statement and the repo is one click away.
+
+I have not written it either way — tell me which you want.
+*/}
