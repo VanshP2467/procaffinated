@@ -1,0 +1,3 @@
+# Prettier mangles JSX comments in MDX: it rewrites {/* ... */} into {/_ ... _/}
+# or escapes the asterisks, either of which breaks the MDX parser.
+src/content/**/*.mdx
