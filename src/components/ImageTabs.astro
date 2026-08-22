@@ -1,0 +1,144 @@
+---
+import { Image } from "astro:assets";
+import type { ImageMetadata } from "astro";
+
+export interface TabItem {
+  label: string;
+  source: ImageMetadata;
+  mask: ImageMetadata;
+  alt?: string;
+}
+
+interface Props {
+  id: string;
+  items: TabItem[];
+  sourceCaption?: string;
+  maskCaption?: string;
+}
+
+const {
+  id,
+  items,
+  sourceCaption = "source",
+  maskCaption = "saliency mask",
+} = Astro.props;
+---
+
+{
+  /*
+  Progressive enhancement on purpose: the server renders every panel visible, so
+  with JavaScript disabled this degrades to all pairs stacked vertically — still
+  perfectly readable. The inline script below hides all but the active panel and
+  adds tab semantics. No framework, matching the rest of this theme.
+*/
+}
+
+<div class="not-prose my-6" data-image-tabs data-tabs-id={id}>
+  <div
+    role="tablist"
+    aria-label="Example frames"
+    class="mb-3 flex flex-wrap gap-1.5"
+  >
+    {
+      items.map((item, i) => (
+        <button
+          type="button"
+          role="tab"
+          id={`${id}-tab-${i}`}
+          aria-controls={`${id}-panel-${i}`}
+          aria-selected={i === 0 ? "true" : "false"}
+          class="rounded border border-black/15 px-2.5 py-1 text-sm transition-colors hover:bg-black/5 aria-selected:border-black/30 aria-selected:bg-black/5 aria-selected:font-medium dark:border-white/20 dark:hover:bg-white/5 dark:aria-selected:border-white/40 dark:aria-selected:bg-white/5"
+        >
+          {item.label}
+        </button>
+      ))
+    }
+  </div>
+
+  {
+    items.map((item, i) => (
+      <div
+        role="tabpanel"
+        id={`${id}-panel-${i}`}
+        aria-labelledby={`${id}-tab-${i}`}
+        tabindex="0"
+        class="grid grid-cols-1 gap-3 sm:grid-cols-2"
+      >
+        <figure class="m-0">
+          <Image
+            src={item.source}
+            alt={item.alt ?? `Frame ${item.label}`}
+            width={900}
+            format="webp"
+            class="m-0 h-auto w-full rounded border border-black/10 dark:border-white/10"
+          />
+          <figcaption class="mt-1 text-center text-xs opacity-70">
+            {sourceCaption}
+          </figcaption>
+        </figure>
+        <figure class="m-0">
+          <Image
+            src={item.mask}
+            alt={`Saliency mask for frame ${item.label}`}
+            width={900}
+            format="webp"
+            class="m-0 h-auto w-full rounded border border-black/10 dark:border-white/10"
+          />
+          <figcaption class="mt-1 text-center text-xs opacity-70">
+            {maskCaption}
+          </figcaption>
+        </figure>
+      </div>
+    ))
+  }
+</div>
+
+<script>
+  function initImageTabs() {
+    document
+      .querySelectorAll<HTMLElement>("[data-image-tabs]")
+      .forEach((root) => {
+        if (root.dataset.tabsReady === "true") return;
+        root.dataset.tabsReady = "true";
+
+        const tabs = Array.from(
+          root.querySelectorAll<HTMLButtonElement>('[role="tab"]'),
+        );
+        const panels = Array.from(
+          root.querySelectorAll<HTMLElement>('[role="tabpanel"]'),
+        );
+        if (tabs.length === 0 || tabs.length !== panels.length) return;
+
+        function select(index: number, focusTab = false) {
+          tabs.forEach((tab, i) => {
+            const active = i === index;
+            tab.setAttribute("aria-selected", active ? "true" : "false");
+            // Only the active tab stays in the tab order; arrow keys move
+            // between them, which is the expected pattern for a tablist.
+            tab.tabIndex = active ? 0 : -1;
+            panels[i].hidden = !active;
+          });
+          if (focusTab) tabs[index].focus();
+        }
+
+        tabs.forEach((tab, i) => {
+          tab.addEventListener("click", () => select(i));
+          tab.addEventListener("keydown", (event) => {
+            const keys = ["ArrowRight", "ArrowLeft", "Home", "End"];
+            if (!keys.includes(event.key)) return;
+            event.preventDefault();
+            if (event.key === "Home") return select(0, true);
+            if (event.key === "End") return select(tabs.length - 1, true);
+            const step = event.key === "ArrowRight" ? 1 : -1;
+            select((i + step + tabs.length) % tabs.length, true);
+          });
+        });
+
+        select(0);
+      });
+  }
+
+  initImageTabs();
+  // The theme uses Astro's ClientRouter, so re-init after a client-side nav.
+  document.addEventListener("astro:after-swap", initImageTabs);
+</script>
