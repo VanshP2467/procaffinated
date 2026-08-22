@@ -1,5 +1,5 @@
 ---
-import { Image } from "astro:assets";
+import { Image, getImage } from "astro:assets";
 import type { ImageMetadata } from "astro";
 
 export interface TabItem {
@@ -22,6 +22,16 @@ const {
   sourceCaption = "source",
   maskCaption = "saliency mask",
 } = Astro.props;
+
+// Ordered [frame, mask, frame, mask, ...] — the overlay cycles this list.
+// Generated lazily per visitor: these URLs are only fetched when an image is
+// opened at full size, never as part of the initial page payload.
+const fullSizeList = await Promise.all(
+  items.flatMap((item) => [
+    getImage({ src: item.source, width: 1920, format: "webp" }),
+    getImage({ src: item.mask, width: 1920, format: "webp" }),
+  ]),
+);
 ---
 
 {
@@ -33,7 +43,25 @@ const {
 */
 }
 
-<div class="not-prose my-6" data-image-tabs data-tabs-id={id}>
+<div
+  class="not-prose my-6"
+  data-image-tabs
+  data-tabs-id={id}
+  data-lightbox-items={JSON.stringify(
+    items.flatMap((item, i) => [
+      {
+        src: fullSizeList[i * 2].src,
+        caption: `${item.label} — ${sourceCaption}`,
+        alt: item.alt ?? `Frame ${item.label}`,
+      },
+      {
+        src: fullSizeList[i * 2 + 1].src,
+        caption: `${item.label} — ${maskCaption}`,
+        alt: `Saliency mask for frame ${item.label}`,
+      },
+    ]),
+  )}
+>
   <div
     role="tablist"
     aria-label="Example frames"
@@ -65,25 +93,39 @@ const {
         class="grid grid-cols-1 gap-3 sm:grid-cols-2"
       >
         <figure class="m-0">
-          <Image
-            src={item.source}
-            alt={item.alt ?? `Frame ${item.label}`}
-            width={900}
-            format="webp"
-            class="m-0 h-auto w-full rounded border border-black/10 dark:border-white/10"
-          />
+          <button
+            type="button"
+            class="m-0 block w-full cursor-zoom-in p-0"
+            data-lightbox-index={String(i * 2)}
+            aria-label={`View ${item.alt ?? `Frame ${item.label}`} at full size`}
+          >
+            <Image
+              src={item.source}
+              alt={item.alt ?? `Frame ${item.label}`}
+              width={900}
+              format="webp"
+              class="m-0 h-auto w-full rounded border border-black/10 transition-opacity group-hover:opacity-90 hover:opacity-90 dark:border-white/10"
+            />
+          </button>
           <figcaption class="mt-1 text-center text-xs opacity-70">
             {sourceCaption}
           </figcaption>
         </figure>
         <figure class="m-0">
-          <Image
-            src={item.mask}
-            alt={`Saliency mask for frame ${item.label}`}
-            width={900}
-            format="webp"
-            class="m-0 h-auto w-full rounded border border-black/10 dark:border-white/10"
-          />
+          <button
+            type="button"
+            class="m-0 block w-full cursor-zoom-in p-0"
+            data-lightbox-index={String(i * 2 + 1)}
+            aria-label={`View saliency mask for frame ${item.label} at full size`}
+          >
+            <Image
+              src={item.mask}
+              alt={`Saliency mask for frame ${item.label}`}
+              width={900}
+              format="webp"
+              class="m-0 h-auto w-full rounded border border-black/10 hover:opacity-90 dark:border-white/10"
+            />
+          </button>
           <figcaption class="mt-1 text-center text-xs opacity-70">
             {maskCaption}
           </figcaption>
@@ -92,6 +134,39 @@ const {
     ))
   }
 </div>
+
+<dialog
+  data-lightbox-dialog
+  class="fixed inset-0 m-auto h-fit max-h-[95vh] w-fit max-w-[95vw] border-0 bg-transparent p-0"
+>
+  <figure class="relative m-0">
+    <img data-lightbox-img class="max-h-[85vh] w-auto rounded" alt="" />
+    <figcaption
+      class="flex items-center justify-between gap-4 pt-2 text-sm text-white"
+    >
+      <span data-lightbox-caption></span>
+      <span data-lightbox-position class="opacity-70"></span>
+    </figcaption>
+    <button
+      type="button"
+      data-lightbox-close
+      aria-label="Close image viewer"
+      class="absolute top-0 right-0 flex h-8 w-8 -translate-y-full items-center justify-center rounded-full bg-black/60 text-white hover:bg-black/80"
+    >
+      ✕
+    </button>
+  </figure>
+</dialog>
+
+<style>
+  /* No transitions anywhere — an instant swap is a spec requirement. */
+  dialog[data-lightbox-dialog]::backdrop {
+    background: rgb(0 0 0 / 0.8);
+  }
+  html.dark dialog[data-lightbox-dialog]::backdrop {
+    background: rgb(0 0 0 / 0.9);
+  }
+</style>
 
 <script>
   function initImageTabs() {
@@ -135,6 +210,74 @@ const {
         });
 
         select(0);
+
+        const dialog = document.querySelector<HTMLDialogElement>(
+          "[data-lightbox-dialog]",
+        );
+        const triggers = root.querySelectorAll<HTMLButtonElement>(
+          "[data-lightbox-index]",
+        );
+        const lbImg = dialog?.querySelector<HTMLImageElement>(
+          "[data-lightbox-img]",
+        );
+        const lbCaption = dialog?.querySelector<HTMLElement>(
+          "[data-lightbox-caption]",
+        );
+        const lbPos = dialog?.querySelector<HTMLElement>(
+          "[data-lightbox-position]",
+        );
+        let gallery: { src: string; caption: string; alt: string }[] = [];
+        let current = 0;
+        let opener: HTMLButtonElement | null = null;
+
+        try {
+          gallery = JSON.parse(root.dataset.lightboxItems ?? "[]");
+        } catch {
+          gallery = [];
+        }
+
+        // Modulo with a double-take so negative indices wrap: -1 -> last image.
+        function show(index: number) {
+          if (!lbImg || !lbCaption || !lbPos || gallery.length === 0) return;
+          current =
+            ((index % gallery.length) + gallery.length) % gallery.length;
+          const entry = gallery[current];
+          lbImg.src = entry.src;
+          lbImg.alt = entry.alt;
+          lbCaption.textContent = entry.caption;
+          lbPos.textContent = `${current + 1} / ${gallery.length}`;
+        }
+
+        triggers.forEach((btn) =>
+          btn.addEventListener("click", () => {
+            opener = btn;
+            show(Number(btn.dataset.lightboxIndex));
+            dialog?.showModal();
+          }),
+        );
+
+        dialog
+          ?.querySelector("[data-lightbox-close]")
+          ?.addEventListener("click", () => dialog.close());
+        // Clicking the backdrop closes; clicking the image or caption does not.
+        dialog?.addEventListener("click", (e) => {
+          if (e.target === dialog) dialog.close();
+        });
+        dialog?.addEventListener("keydown", (e) => {
+          if (e.key === "ArrowRight") {
+            e.preventDefault();
+            show(current + 1);
+          }
+          if (e.key === "ArrowLeft") {
+            e.preventDefault();
+            show(current - 1);
+          }
+        });
+        // Esc lands here via the platform's built-in close behaviour.
+        dialog?.addEventListener("close", () => {
+          opener?.focus();
+          opener = null;
+        });
       });
   }
 
