@@ -26,35 +26,16 @@ export const examples = [
   { label: "31003", source: frame31003, mask: mask31003 },
 ];
 
-{/*
-SKELETON drafted from the PUBLIC repo. Facts should be accurate; voice is yours.
-
-Conventions:
-
-- This file is .mdx, so comments MUST be this JSX form, not HTML comments.
-- Headings start at ## — the page renders the title as the only h1, and they
-  drive the Table of Contents box.
-- Images live next to this file and are imported at the top, then passed to
-  components. Astro optimises imported images; public/ ones it does not.
-- No KaTeX, so no $$...$$. Formulas go in code blocks.
-- Delete anything you do not want. Short and honest beats padded.
-  */}
-
-## Introduction
-
 A few weeks ago I was browsing research papers tagged "computer vision" and came
 across something called [saliency maps](https://en.wikipedia.org/wiki/Saliency_map). A saliency map highlights regions which stand out the most to viewers. I found them very interesting since they could be useful for generating masks for various filters. I believe Apple uses [something similar](https://machinelearning.apple.com/research/salient-object-segmentation) for their object segmentation pipeline on iOS devices.
 
-Although Apple, and many others, are focusing on training deep learning models to map salient regions, I decided to use the traditional non-ML methods as it was my first time writing a VapourSynth C++ plugin and I wanted to write something simpler with a smaller scope.
+Most people working on this are training deep learning models, but this was my
+first time writing a VapourSynth C++ plugin, so I wanted something smaller:
+a classical, non-ML method I could read end to end.
 
-I came across this research paper by [Achanta et al., CVPR 2009](https://www.cs.utoronto.ca/~strider/publications/SaliencyCVPR09.pdf) which described a frequency tuned salient region detection. The formula they used required a perceptually uniform colorspace and CIELAB was selected.
+The paper is [Achanta et al., CVPR 2009](https://www.cs.utoronto.ca/~strider/publications/SaliencyCVPR09.pdf) — frequency-tuned salient region detection. The core idea is almost suspiciously simple: a pixel is interesting insofar as its colour differs from the average colour of the whole frame, measured after you've thrown away the fine detail. Everything else I built this plugin around was deciding what "differs" and "average" mean well enough to trust the result.
 
-{/* TODO: finish the hook, two or three sentences. What a saliency map is in
-plain terms — where the eye lands first in a frame — and why that's interesting
-for video processing, where filters normally treat every pixel as equally
-important and a viewer does not. */}
-
-## How to use it
+## What it does
 
 ```python
 import vapoursynth as vs
@@ -64,124 +45,64 @@ clip = core.bs.VideoSource("input.mkv")
 saliency_map = core.saliency.FT(clip)
 ```
 
-Currently the plugin takes **no parameters** and any constant-format RGB, YUV or Gray clip at 8–16
-bit integer or 32-bit float are accepted. Output is Gray at the source's bit depth, full range. All input clips get converted to CIELAB internally and get processed in floating point.
+That's the whole usage (for now at least). The filter takes **no arguments** as I wanted the first
+version to be one simple function and follow the paper as closely as I could.
+
+It accepts any constant-format RGB, YUV or Gray clip at 8–16 bit integer or
+32-bit float. The output is a single-plane Gray mask at the clip's own bit
+depth and resolution.
+
+Here are five frames from real footage and what the plugin made of them:
 
 <ImageTabs id="ft-examples" items={examples} />
 
-## Why it refuses to guess your colorimetry
 
-The clip must be tagged with the colorimetry it actually uses: `_Transfer` and
-`_Primaries`, plus `_Matrix` for YUV. If any are missing, the filter **errors**
-instead of assuming a default.
+## Why 69% of the range used to be missing
 
-That's deliberate. Treating a BT.2020 clip as BT.709 would silently compute
-saliency on the wrong colours — you'd get a plausible-looking mask that is
-quietly incorrect.
+Saliency is normalised by `258.68` — the largest CIELAB distance the sRGB
+gamut actually permits. That number is between pure blue and pure green and it was derived by claude after running a dense grid search over the sRGB cube.
 
-{/* TODO: this is the first of the page's good arguments. Worth a couple of
-sentences on choosing a loud failure over a convenient default, and why a
-plausible wrong answer is worse than an error message. Source filters normally
-set these from container metadata, so the error is rare in practice — it fires
-mostly on synthetic clips. */}
+Some more info behind that magic number: My first version was normalised by
+`374.2325`, derived from the theoretical limits of CIELAB's ranges.
+Those extremes turn out to be unreachable inside sRGB, meaning our content would actually never touch those values (unless we actually generate them) and the loose bound
+quietly compressed every saliency map into the bottom 69% of `[0, 1]`. The
+relative ordering of pixels was never affected, so nothing looked broken — the
+map was just dimmer than it should have been.
 
-Primaries are normalised to BT.709 during conversion, so a BT.2020 clip and a
-BT.709 clip with identical code values produce different — and correct —
-saliency.
+A dense grid search over the sRGB cube found the real maximum. This bug was not caught by me but actually by claude, I almost shipped the changes but decided to double check the output.
 
-## Reading the map
-
-Saliency is normalised by `258.68`, the largest CIELAB distance the sRGB gamut
-allows: between pure blue and pure green.
-
-The divisor is **fixed, not per-frame**. That matters more than it sounds — a
-given colour maps to the same value in every frame, so the mask doesn't pulse
-under motion.
-
-The practical catch: real content only reaches about 7–18% of the range, which
-is worth knowing before you pick a threshold.
+The divisor is a fixed constant rather than a per-frame calculation, so the scale of the mask never changes. The trade-off is that
+real content only reaches about 7–18% of the range, which is useful to know before you
+pick a threshold. Masks are usually binarized to be used in other filters in a typical vapoursynth filter chain so I wasn't too bothered by the dimness and I did not want to silently scale the values.
 
 ```python
 core.std.BinarizeMask(saliency_map, threshold=40)
 ```
 
-The paper's adaptive threshold (Eq. 9, twice the frame's mean saliency) is one
-line, but carries two caveats. The paper applies it to the mean saliency of each
-_mean-shift segment_, not to individual pixels, so per-pixel use is a
-simplification. And it assumes the benchmark's layout of one object on a plain
-background: on full-frame content the distribution is compressed and `2 × mean`
-can land above the frame's own peak, selecting nothing.
+## The 6× speedup hiding in a compiler flag
 
-{/* TODO: optional image — fixed threshold vs adaptive on the same frame, if
-you have one where the difference is visible at blog width. */}
+After getting the math right and output verified, I wanted to optimise the plugin for speed. Most of the popular vapoursynth plugins use SIMD intrinsics to vectorise but I wanted to avoid that since I cannot personally check SIMD code for correctness. So I decided to write the hot loops in a way that the compiler can auto-vectorise them. AI tools are surprisingly good at this and this was another task that I offloaded to claude.
 
-## Making it fast
+The ugly one is `labF`. Without `-fno-trapping-math`, the branch in the Lab
+conversion forces every division in the cube root back to scalar — the whole
+conversion ran **6× slower** and nothing in the source looked wrong. That's the
+kind of finding you only get by reading the generated code, and the flag is
+now load-bearing in `meson.build` alongside `-fno-math-errno`. Neither permits
+reassociation or reduced precision.
 
-Roughly **5 ms per 1080p frame** on one core, with decode and colourspace
-conversion subtracted out. VapourSynth then runs frames in parallel on top.
+The cube root itself is seeded from the float exponent and refined with three
+Newton steps instead of calling `cbrtf`: about **10× faster**, with a worst-case
+error of `1.0e-4` Lab units against a 16-bit quantum of `3.9e-3` — two orders
+of magnitude inside what the format can even represent.
 
-The hot loops are written for the compiler to auto-vectorise rather than using
-intrinsics: planar float, no branches or calls in any inner loop, and the border
-columns split off so the 5-tap kernel stays contiguous. `convertToLab`,
-`blur5x5` and `emitSaliency` carry `target_clones`, so a single portable binary
-holds baseline, AVX2 and AVX-512 versions and picks one at load time.
+## How I know it's actually right
 
-Two build flags turned out to matter:
+I wrote a second, independent implementation — this time in NumPy — and
+compared the whole filter against it. In a 1080p frame, 6 samples differ by
+1/255 and none differ by more.
 
-- `-fno-trapping-math` — without it, a branch in `labF` forces every division in
-  the cube root back to scalar and the whole conversion runs **6× slower**
-- `-fno-math-errno`
-
-Neither permits reassociation or reduced precision.
-
-The cube root is seeded from the float exponent and refined with three Newton
-steps instead of calling `cbrtf`: about **10× faster**, with a worst-case error
-of `1.0e-4` Lab units against a 16-bit quantum of `3.9e-3` — two orders of
-magnitude inside what the format can represent.
-
-{/* TODO: the -fno-trapping-math find is the best engineering story here. A
-one-line flag worth 6x, discovered by looking at why a division wasn't
-vectorising. Worth saying how you found it — profiler, disassembly, or reading
-the codegen. That's the detail an interviewer follows up on. */}
-
-## Checking it's actually right
-
-Verified against an independent NumPy implementation of the whole filter: in a
-1080p frame, **6 samples differ by 1/255 and none by more**.
-
-{/* TODO: worth a sentence on why you wrote a second implementation rather
-than eyeballing the output. A fast approximation of a paper formula is exactly
-the kind of code that looks fine and is subtly wrong, and a picture cannot tell
-you it drifted by one code value. */}
-
-## Building it
-
-Meson plus [`meson-python`](https://mesonbuild.com/meson-python/), needing a
-C++20 compiler:
-
-```bash
-git clone https://github.com/VanshP2467/vapoursynth-saliency.git
-cd vapoursynth-saliency
-pip install .
-```
-
-That compiles the plugin into the active environment's `vapoursynth/plugins`,
-where VapourSynth autoloads it.
-
-{/* TODO: optional. The `builddir` not `build` trap is a nice small detail —
-`python -m build` uses build/ as scratch and will delete a Meson build
-directory of that name. Include it if you want the page to be useful to someone
-actually compiling it; cut it if you want the page to stay a story. */}
-
-{/*
-TODO — DECISION, not a gap. The repo README carries an "AI assistance" section
-disclosing that parts of the packaging, helper functions and numerically derived
-constants were AI-assisted and subsequently verified.
-
-Mirroring that here is your call. Arguments for: it is already public in the
-repo this page links to, so consistency costs nothing and omitting it on the
-prettier page looks selective. Arguments against: a project page is not a
-provenance statement and the repo is one click away.
-
-I have not written it either way — tell me which you want.
-*/}
+Why a second implementation instead of eyeballing the output? Because a fast
+approximation of a paper formula is exactly the kind of code that looks fine
+and is subtly wrong, and a picture cannot tell you that a threshold drifted by
+one code value. When the cost is one afternoon of Python, the answer is to
+check, not to trust.
